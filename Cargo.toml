@@ -1,0 +1,78 @@
+[workspace]
+resolver = "2"
+exclude = ["src-tauri"]
+members = [
+    "crates/cs-core",
+    "crates/cs-audit",
+    "crates/cs-policy",
+    "crates/cs-sandbox",
+    "crates/cs-actuator",
+    "crates/cs-web",
+    "crates/cs-plugins",
+    "crates/cs-mcp",
+    "crates/cs-ctl",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+aes-gcm = "0.10"
+arc-swap = "1.9"
+async-trait = "0.1"
+axum = "0.8"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.6", features = ["derive"] }
+dirs = "6.0"
+globset = "0.4"
+hex = "0.4"
+hmac = "0.12"
+http = "1.4"
+ignore = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rand = "0.8"
+regex = "1.13"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+shlex = "1.3"
+subtle = "2.6"
+thiserror = "2.0"
+tokio = { version = "1.50", features = ["full"] }
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2.5"
+uuid = { version = "1.22", features = ["v4", "serde"] }
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+security-framework = "3.7"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSDictionary", "NSGeometry", "NSValue"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSEvent"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std"] }
+xcap = "0.8"
+enigo = "0.6"
+tempfile = "3"
+
+# Internal workspace crates
+cs-core = { path = "crates/cs-core" }
+cs-audit = { path = "crates/cs-audit" }
+cs-policy = { path = "crates/cs-policy" }
+cs-sandbox = { path = "crates/cs-sandbox" }
+cs-actuator = { path = "crates/cs-actuator" }
+cs-web = { path = "crates/cs-web" }
+cs-plugins = { path = "crates/cs-plugins" }
+cs-mcp = { path = "crates/cs-mcp" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

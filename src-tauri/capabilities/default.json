@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Default minimal capabilities for ComputerSandboxMCP Phase 1 self-protection shell",
+  "windows": ["main", "approval", "hud", "popover"],
+  "permissions": ["core:default"]
+}

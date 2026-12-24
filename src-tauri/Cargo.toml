@@ -1,0 +1,34 @@
+[package]
+name = "computer-sandbox-mcp"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "computer_sandbox_mcp_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.5", features = [] }
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+cs-actuator = { path = "../crates/cs-actuator" }
+cs-audit = { path = "../crates/cs-audit" }
+cs-core = { path = "../crates/cs-core" }
+cs-mcp = { path = "../crates/cs-mcp" }
+cs-plugins = { path = "../crates/cs-plugins" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "=2.12.6", features = ["tray-icon", "macos-private-api"] }
+tokio = { version = "1.50", features = ["full"] }
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
