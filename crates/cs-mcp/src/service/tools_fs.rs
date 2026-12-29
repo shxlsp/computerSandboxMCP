@@ -4,14 +4,12 @@ use cs_core::{
     ApprovalDecision, ApprovalKind, CallerRecord, CoreEvent, CsError, DeletionMode,
     PolicySnapshot, RiskLevel, TempRootGrant,
 };
-use cs_policy::analyze_shell_command;
 use cs_sandbox::{
     apply_edits_preview, atomic_write, build_simple_diff, fs_glob, fs_grep, fs_list, fs_read,
     move_to_trash, permanent_delete, resolve_and_validate_read, resolve_and_validate_write,
-    run_sandboxed_shell, validate_access_request_path, TextEdit,
+    validate_access_request_path, TextEdit,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -338,69 +336,6 @@ impl SandboxService {
                 let st = self.access_requests.lock().unwrap().get(rid).cloned()
                     .ok_or_else(|| (RiskLevel::L0, CsError::not_found(format!("unknown request_id: {rid}"))))?;
                 Ok((RiskLevel::L0, Some("readonly".into()), json!({ "request_id": rid }), text_out(json!({ "request_id": rid, "status": st.status, "detail": st.detail, "expires_at": st.expires_at })), None))
-            }
-            "shell_exec" => {
-                let argv: Option<Vec<String>> = args.get("argv").and_then(|v| serde_json::from_value(v.clone()).ok());
-                let cmd_str = args.get("command").and_then(|v| v.as_str());
-                let cwd = args.get("cwd").and_then(|v| v.as_str()).map(PathBuf::from);
-                let timeout = args.get("timeout_seconds").and_then(|v| v.as_u64()).unwrap_or(60);
-                let verdict = analyze_shell_command(argv.as_deref(), cmd_str);
-                if verdict.denied {
-                    return Err((RiskLevel::L4, CsError::hard_deny(verdict.reasons.join("; "))));
-                }
-                let display_cmd = cmd_str
-                    .map(ToString::to_string)
-                    .unwrap_or_else(|| argv.as_deref().unwrap_or(&[]).join(" "));
-                let gate = self
-                    .enforce_gate(
-                        caller,
-                        ApprovalKind::ShellExec,
-                        verdict.risk,
-                        tool,
-                        format!("[{}] {}", verdict.tier.as_str(), display_cmd),
-                        verdict.reasons,
-                        None,
-                        None,
-                        None,
-                        cwd.as_ref().map(|p| p.to_string_lossy().into_owned()),
-                        args,
-                        false,
-                        None,
-                    )
-                    .await
-                    .map_err(|e| (verdict.risk, e))?;
-                let req_tier: Option<cs_core::SandboxTier> = args
-                    .get("tier")
-                    .and_then(|v| v.as_str())
-                    .and_then(|s| match s {
-                        "readonly" => Some(cs_core::SandboxTier::Readonly),
-                        "workspace_write" => Some(cs_core::SandboxTier::WorkspaceWrite),
-                        "network_write" => Some(cs_core::SandboxTier::NetworkWrite),
-                        _ => None,
-                    });
-                // Caller may only narrow the sandbox tier (never escalate beyond AST verdict).
-                let effective_tier = match req_tier {
-                    Some(cs_core::SandboxTier::Readonly) => cs_core::SandboxTier::Readonly,
-                    Some(cs_core::SandboxTier::WorkspaceWrite) if verdict.tier == cs_core::SandboxTier::NetworkWrite => {
-                        cs_core::SandboxTier::WorkspaceWrite
-                    }
-                    _ => verdict.tier,
-                };
-                let cancel_key = format!("cli:{}:{}", caller.caller_id, Uuid::new_v4().simple());
-                let cancel = self.register_cancel(cancel_key.clone());
-                let res = run_sandboxed_shell(
-                    snap,
-                    argv.as_deref(),
-                    cmd_str,
-                    cwd,
-                    effective_tier,
-                    timeout,
-                    cancel,
-                )
-                .await;
-                self.unregister_cancel(&cancel_key);
-                let out = res.map_err(|e| (verdict.risk, e))?;
-                Ok((verdict.risk, gate, json!({ "sandbox_tier": out.sandbox_tier, "profile_sha256": out.profile_sha256 }), text_out(serde_json::to_value(out).unwrap_or_default()), None))
             }
             _ => unreachable!(),
         }

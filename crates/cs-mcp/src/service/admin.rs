@@ -20,6 +20,13 @@ use std::path::PathBuf;
 impl SandboxService {
     pub fn get_overview(&self) -> OverviewState {
         let snap = self.store.snapshot.load();
+        let trusted_host_callers: Vec<String> = self
+            .store
+            .list_callers()
+            .into_iter()
+            .filter(|c| !c.revoked && !c.frozen && c.shell_mode == cs_core::ShellMode::TrustedHost)
+            .map(|c| c.name)
+            .collect();
         OverviewState {
             version: env!("CARGO_PKG_VERSION").to_string(),
             bind_addr: snap.config.bind_addr.clone(),
@@ -36,6 +43,7 @@ impl SandboxService {
             static_roots_count: snap.static_roots.len(),
             authorized_apps_count: self.store.list_app_permissions().len(),
             callers_count: self.store.list_callers().len(),
+            trusted_host_callers,
             hud: self.leases.current_hud_state(self.actuator.is_emergency_stopped()),
         }
     }

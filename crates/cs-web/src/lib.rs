@@ -171,10 +171,29 @@ fn extract_readable(html: &str, final_url: &str) -> Value {
 
 /// Safely fetch a public HTTP/HTTPS page with per-hop SSRF + Tailnet (`100.64.0.0/10`) checks.
 pub async fn web_fetch(raw_url: &str) -> CsResult<Value> {
+    web_fetch_inner(raw_url, |url| async move { resolve_and_check_public(&url).await }).await
+}
+
+/// Test-only entry point allowing deterministic offline 302 redirect tests while still running
+/// `validate_public_http_url` on every single hop. Never compiled unless `test-seam` is enabled.
+#[cfg(feature = "test-seam")]
+pub async fn web_fetch_with_test_resolver<F, Fut>(raw_url: &str, resolve: F) -> CsResult<Value>
+where
+    F: Fn(Url) -> Fut,
+    Fut: std::future::Future<Output = CsResult<Vec<std::net::SocketAddr>>>,
+{
+    web_fetch_inner(raw_url, resolve).await
+}
+
+async fn web_fetch_inner<F, Fut>(raw_url: &str, resolve: F) -> CsResult<Value>
+where
+    F: Fn(Url) -> Fut,
+    Fut: std::future::Future<Output = CsResult<Vec<std::net::SocketAddr>>>,
+{
     let mut current = validate_public_http_url(raw_url)?;
     let mut resp_opt = None;
     for _ in 0..5 {
-        let addrs = resolve_and_check_public(&current).await?;
+        let addrs = resolve(current.clone()).await?;
         let mut builder = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(18))

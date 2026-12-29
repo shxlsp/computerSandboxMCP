@@ -1,7 +1,7 @@
 use crate::types::{
     builtin_deny_read_home_rel, builtin_deny_write_abs, builtin_deny_write_home_rel,
     builtin_deny_write_root_rel, is_builtin_deny_app, AppAccessMode, AppPermissionRecord,
-    AppSettings, CallerRecord, CoreConfig, PermissionMode, TempRootGrant,
+    AppSettings, CallerRecord, CoreConfig, PermissionMode, ShellAllowlistRule, TempRootGrant,
 };
 use chrono::Utc;
 use std::collections::HashMap;
@@ -25,6 +25,7 @@ pub struct PolicySnapshot {
     pub custom_deny_apps: Vec<String>,
     pub authorized_apps: HashMap<String, AppPermissionRecord>,
     pub callers: HashMap<String, CallerRecord>,
+    pub shell_allowlist_rules: Vec<ShellAllowlistRule>,
 }
 
 impl PolicySnapshot {
@@ -44,6 +45,7 @@ impl PolicySnapshot {
             custom_deny_apps: Vec::new(),
             authorized_apps: HashMap::new(),
             callers: HashMap::new(),
+            shell_allowlist_rules: Vec::new(),
         }
     }
 
@@ -194,6 +196,15 @@ impl PolicySnapshot {
                 Ok(())
             }
         }
+    }
+
+    /// Returns enabled, unexpired shell allowlist rules applicable to `caller_id`.
+    pub fn active_shell_rules_for_caller(&self, caller_id: &str) -> Vec<&ShellAllowlistRule> {
+        let now = Utc::now();
+        self.shell_allowlist_rules
+            .iter()
+            .filter(|r| r.is_active_for(caller_id, now))
+            .collect()
     }
 
     /// Authenticate a raw Bearer token in constant time against all non-revoked, non-frozen callers.

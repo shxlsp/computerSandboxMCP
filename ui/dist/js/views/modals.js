@@ -129,6 +129,10 @@
         </div>
       </div>`;
     }
+    if (CS.renderShellModal) {
+      const shHtml = CS.renderShellModal(state);
+      if (shHtml) return shHtml;
+    }
     return "";
   }
 

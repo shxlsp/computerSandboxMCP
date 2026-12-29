@@ -2,9 +2,6 @@ use crate::guard::AppIdentity;
 use cs_core::{CsError, CsResult};
 use serde_json::{json, Value};
 
-use cs_core::CsError;
-use serde_json::{json, Value};
-
 pub fn permissions() -> (bool, bool) {
     (true, true)
 }
@@ -23,4 +20,7 @@ pub fn post_type_text(_: &str) -> CsResult<()> {
 pub fn post_hotkey(_: &[String]) -> CsResult<()> {
     Err(CsError::internal("native hotkey backend built on target OS"))
 }
-pub fn launch_app(_: &str) -> CsResult<()> {
+pub fn activate_app(_: &str, _: u64) -> CsResult<bool> {
+    Ok(false)
+}
+pub fn launch_app(_: &str, _: Option<&str>) -> CsResult<bool> {

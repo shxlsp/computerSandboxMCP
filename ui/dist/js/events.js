@@ -358,10 +358,13 @@
       "aud-file": runAuditFilter,
       "aud-domain": runAuditFilter,
       "aud-risk": runAuditFilter,
+      "shell-filter": (val) => { state.shellFilter = val || "all"; render(); },
+      "shell-ap-filter": (val) => { state.shellApprovalFilter = val || "all"; render(); },
       "st-locale": () => persistSettings(collectSettingsFromForm(), t("stInstantApplied")),
       "st-theme": () => persistSettings(collectSettingsFromForm(), t("stInstantApplied")),
       "st-del-mode": () => persistSettings(collectSettingsFromForm(), t("stInstantApplied")),
     });
+    if (CS.bindShellEvents) CS.bindShellEvents(root, state, refreshAll, render);
 
     const backdrop = root.querySelector("[data-close-modal='1']");
     if (backdrop) backdrop.onclick = (e) => {

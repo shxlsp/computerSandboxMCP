@@ -172,7 +172,7 @@ async fn mcp_http_2025_06_18_full_protocol_and_security_suite() {
         .unwrap();
     assert_eq!(bad_args["error"]["code"], -32602);
 
-    // 8. tools/list -> all 22 tools with valid object inputSchema
+    // 8. tools/list -> all 25 tools with valid object inputSchema
     let tools_resp: Value = client
         .post(&url)
         .bearer_auth(&token)
@@ -184,7 +184,7 @@ async fn mcp_http_2025_06_18_full_protocol_and_security_suite() {
         .await
         .unwrap();
     let tools = tools_resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 22);
+    assert_eq!(tools.len(), 25);
     for t in tools {
         assert!(t["name"].is_string());
         assert!(t["description"].is_string());

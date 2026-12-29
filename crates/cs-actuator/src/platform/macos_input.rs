@@ -190,12 +190,86 @@ pub fn post_hotkey(keys: &[String]) -> CsResult<()> {
     Ok(())
 }
 
-pub fn launch_app(bundle_id: &str) -> CsResult<()> {
-    let status = std::process::Command::new("/usr/bin/open")
-        .args(["-b", bundle_id])
-        .status()?;
+pub fn activate_app(bundle_id: &str, timeout_ms: u64) -> CsResult<bool> {
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSApplicationActivationOptions, NSWorkspace};
+    use objc2_foundation::NSString;
+
+    let target = bundle_id.trim();
+    if target.is_empty() {
+        return Err(CsError::invalid_args("app_id cannot be empty"));
+    }
+
+    let matches_target = |app_id: &str, name: &str| {
+        app_id.eq_ignore_ascii_case(target) || name.eq_ignore_ascii_case(target)
+    };
+
+    if let Some(fg) = super::macos_ax::frontmost_app() {
+        if matches_target(&fg.app_id, &fg.display_name) {
+            return Ok(true);
+        }
+    }
+
+    let mut activated_running = false;
+    {
+        let ws = NSWorkspace::sharedWorkspace();
+        let apps = ws.runningApplications();
+        for i in 0..apps.count() {
+            let app = apps.objectAtIndex(i);
+            let bid = app
+                .bundleIdentifier()
+                .map(|s: Retained<NSString>| s.to_string())
+                .unwrap_or_default();
+            let name = app
+                .localizedName()
+                .map(|s: Retained<NSString>| s.to_string())
+                .unwrap_or_default();
+            if matches_target(&bid, &name) {
+                #[allow(deprecated)]
+                let opts = NSApplicationActivationOptions::ActivateAllWindows
+                    | NSApplicationActivationOptions::ActivateIgnoringOtherApps;
+                let _ = app.activateWithOptions(opts);
+                activated_running = true;
+                break;
+            }
+        }
+    }
+
+    if !activated_running {
+        let _ = std::process::Command::new("/usr/bin/open")
+            .args(["-b", target])
+            .status();
+    }
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms.max(100));
+    let mut retried_open = !activated_running;
+    while std::time::Instant::now() < deadline {
+        if let Some(fg) = super::macos_ax::frontmost_app() {
+            if matches_target(&fg.app_id, &fg.display_name) {
+                return Ok(true);
+            }
+        }
+        if !retried_open && deadline.saturating_duration_since(std::time::Instant::now()).as_millis() + 250 <= timeout_ms.max(100) as u128 {
+            retried_open = true;
+            let _ = std::process::Command::new("/usr/bin/open")
+                .args(["-b", target])
+                .status();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(super::macos_ax::frontmost_app()
+        .is_some_and(|fg| matches_target(&fg.app_id, &fg.display_name)))
+}
+
+pub fn launch_app(bundle_id: &str, url: Option<&str>) -> CsResult<bool> {
+    let mut cmd = std::process::Command::new("/usr/bin/open");
+    cmd.args(["-b", bundle_id]);
+    if let Some(u) = url.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.arg(u);
+    }
+    let status = cmd.status()?;
     if !status.success() {
         return Err(CsError::internal(format!("failed to open app {bundle_id}")));
     }
-    Ok(())
+    activate_app(bundle_id, 2000)
 }

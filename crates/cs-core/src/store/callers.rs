@@ -1,7 +1,9 @@
 use super::StateStore;
 use crate::crypto::{decrypt_secret, encrypt_secret, generate_bearer_token, hash_token};
 use crate::error::{CsError, CsResult};
-use crate::types::{ApprovalHistoryItem, ApprovalKind, CallerRecord, RiskLevel, ToolDomain};
+use crate::types::{
+    ApprovalHistoryItem, ApprovalKind, CallerRecord, RiskLevel, ShellMode, ToolDomain,
+};
 use chrono::{DateTime, Utc};
 use rusqlite::params;
 use std::sync::Arc;
@@ -62,6 +64,7 @@ impl StateStore {
             allowed_domains,
             frozen: false,
             revoked: false,
+            shell_mode: ShellMode::Sandboxed,
             created_at,
             last_seen_at: None,
         };

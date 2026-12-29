@@ -171,6 +171,14 @@ pub fn run() {
             commands::admin::configure_plugin,
             commands::admin::diagnose_plugin,
             commands::admin::generate_mcp_client_snippet,
+            commands::shell::set_caller_shell_mode,
+            commands::shell::list_shell_rules,
+            commands::shell::upsert_shell_rule,
+            commands::shell::set_shell_rule_enabled,
+            commands::shell::set_all_shell_rules_approval_mode,
+            commands::shell::delete_shell_rule,
+            commands::shell::export_shell_rules_json,
+            commands::shell::import_shell_rules_json,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ComputerSandboxMCP")

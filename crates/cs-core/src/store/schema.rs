@@ -2,7 +2,7 @@ use crate::error::CsResult;
 use crate::snapshot::PolicySnapshot;
 use crate::types::{
     AppAccessMode, AppCapabilities, AppPermissionRecord, AppSettings, CallerRecord,
-    CoreConfig, GrantLifetime, PermissionMode, ToolDomain,
+    CoreConfig, GrantLifetime, PermissionMode, ShellMode, ToolDomain,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -57,8 +57,32 @@ pub(super) fn init_schema(conn: &Connection) -> CsResult<()> {
                 allowed_domains_json TEXT NOT NULL,
                 frozen INTEGER NOT NULL DEFAULT 0,
                 revoked INTEGER NOT NULL DEFAULT 0,
+                shell_mode TEXT NOT NULL DEFAULT 'sandboxed',
                 created_at TEXT NOT NULL,
                 last_seen_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS shell_allowlist_rules (
+                rule_id TEXT PRIMARY KEY,
+                description TEXT NOT NULL,
+                caller_ids_json TEXT NOT NULL,
+                cwd TEXT NOT NULL,
+                program TEXT NOT NULL,
+                argv_prefix_json TEXT NOT NULL,
+                argv_next_enum_json TEXT NOT NULL,
+                allow_extra_args INTEGER NOT NULL DEFAULT 0,
+                extra_read_paths_json TEXT NOT NULL,
+                allow_keychain_read INTEGER NOT NULL DEFAULT 0,
+                network_mode TEXT NOT NULL DEFAULT 'none',
+                allowed_domains_json TEXT NOT NULL,
+                allow_rfc1918 INTEGER NOT NULL DEFAULT 0,
+                approval_mode TEXT NOT NULL DEFAULT 'auto',
+                require_clean_git_files_json TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                lifetime TEXT NOT NULL DEFAULT 'permanent',
+                expires_at TEXT,
+                reason TEXT,
+                created_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS approval_history (
@@ -78,6 +102,10 @@ pub(super) fn init_schema(conn: &Connection) -> CsResult<()> {
         // Idempotent column migrations for existing state.db files.
         let _ = conn.execute("ALTER TABLE callers ADD COLUMN note TEXT", []);
         let _ = conn.execute("ALTER TABLE callers ADD COLUMN token_ciphertext TEXT", []);
+        let _ = conn.execute(
+            "ALTER TABLE callers ADD COLUMN shell_mode TEXT NOT NULL DEFAULT 'sandboxed'",
+            [],
+        );
         Ok(())
     }
 
@@ -204,13 +232,14 @@ pub(super) fn load_snapshot_from_conn(
 
         // Callers
         let mut stmt = conn.prepare(
-            "SELECT caller_id, name, note, profile_id, token_sha256, token_ciphertext, allowed_domains_json, frozen, revoked, created_at, last_seen_at FROM callers",
+            "SELECT caller_id, name, note, profile_id, token_sha256, token_ciphertext, allowed_domains_json, frozen, revoked, shell_mode, created_at, last_seen_at FROM callers",
         )?;
         let rows = stmt.query_map([], |r| {
             let domains_json: String = r.get(6)?;
             let ct: Option<String> = r.get(5)?;
-            let created_s: String = r.get(9)?;
-            let seen_s: Option<String> = r.get(10)?;
+            let shell_mode_s: String = r.get(9)?;
+            let created_s: String = r.get(10)?;
+            let seen_s: Option<String> = r.get(11)?;
             let allowed_domains: Vec<ToolDomain> =
                 serde_json::from_str(&domains_json).unwrap_or_else(|_| {
                     vec![
@@ -230,6 +259,7 @@ pub(super) fn load_snapshot_from_conn(
                 allowed_domains,
                 frozen: r.get::<_, i64>(7)? != 0,
                 revoked: r.get::<_, i64>(8)? != 0,
+                shell_mode: ShellMode::from_db(&shell_mode_s),
                 created_at: DateTime::parse_from_rfc3339(&created_s)
                     .map(|d| d.with_timezone(&Utc))
                     .unwrap_or_else(|_| Utc::now()),
@@ -242,6 +272,9 @@ pub(super) fn load_snapshot_from_conn(
             let rec = row?;
             snap.callers.insert(rec.caller_id.clone(), rec);
         }
+
+        // Shell allowlist rules
+        snap.shell_allowlist_rules = super::shell_rules::load_shell_rules(conn)?;
 
         Ok(snap)
     }

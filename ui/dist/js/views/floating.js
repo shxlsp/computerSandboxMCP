@@ -126,12 +126,13 @@
         chosenTtl = defaultTtlForApproval(item);
       }
       const cooling = Date.now() < cooldownUntil;
-      const isTtl = item.kind === "workspace_access" || item.kind === "app_access";
+      const isTtl = item.kind === "workspace_access" || item.kind === "app_access" || item.kind === "shell_allowlist";
+      const timeoutDeny = item.risk === "L4" || item.kind === "shell_allowlist" || (item.argsSanitized && item.argsSanitized.timeoutAutoDeny);
       const pct = progressPct(item);
 
       root.innerHTML = `<div class="approval-card ${esc(item.risk)}">
         <div class="row-between">
-          <div class="row">${riskBadge(item.risk)} <strong>${esc(item.tool)}</strong></div>
+          <div class="row">${riskBadge(item.risk)} <strong>${esc(item.tool)}</strong>${timeoutDeny ? `<span class="timeout-deny-note">${ICONS.alert}<span>${esc(t("apTimeoutAutoDeny"))}</span></span>` : ""}</div>
           <div class="row">
             <span class="muted mono">${esc(item.callerId)}</span>
             ${queue.length > 1 ? `<button class="btn btn-sm" id="ap-prev">&lt;</button><span class="mono">${idx + 1}/${queue.length}</span><button class="btn btn-sm" id="ap-next">&gt;</button>` : ""}
@@ -143,7 +144,7 @@
         ${item.detailLines && item.detailLines.length ? `<div class="code-box">${item.detailLines.map(esc).join("\n")}</div>` : ""}
         ${item.diffPreview ? renderDiff(item.diffPreview) : ""}
         ${isTtl ? `<div class="row" style="gap:8px;"><span class="muted">TTL:</span>${renderTtlPills('data-ap-ttl-pill="1"', chosenTtl)}</div>` : ""}
-        <div class="progress ${item.risk === "L3" ? "danger" : "warn"}"><span style="width:${pct.toFixed(1)}%"></span></div>
+        <div class="progress ${item.risk === "L3" || item.risk === "L4" ? "danger" : "warn"}"><span style="width:${pct.toFixed(1)}%"></span></div>
         <div class="row-between">
           <span class="muted mono" id="ap-countdown">${esc(countdownText(item))}</span>
           <div class="row">
@@ -190,7 +191,7 @@
       if (!item) return;
       if (e.key === "Escape") decide(item, "deny");
       else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && item.allowLease) decide(item, "allow_lease");
-      else if (e.key === "Enter") decide(item, item.kind === "workspace_access" || item.kind === "app_access" ? "approve_ttl" : "allow_once");
+      else if (e.key === "Enter") decide(item, item.kind === "workspace_access" || item.kind === "app_access" || item.kind === "shell_allowlist" ? "approve_ttl" : "allow_once");
     });
 
     invoke("get_app_settings").then((s) => { applySettingsMeta(s); loadQueue(); }).catch(loadQueue);
@@ -239,6 +240,7 @@
               <button class="btn btn-sm" id="pop-copy">${ICONS.copy}<span>${esc(t("popCopyUrl"))}</span></button>
             </div>
           </div>
+          ${ov.trustedHostCallers && ov.trustedHostCallers.length ? `<div class="trusted-banner-mini">${ICONS.alert}<span class="truncate">${esc(t("shellModeTrusted"))}: ${esc(ov.trustedHostCallers.join(", "))}</span></div>` : ""}
           <div>
             <div class="stat-label" style="margin-bottom:6px;">${esc(t("popLeases"))} (${ov.activeLeases.length})</div>
             ${ov.activeLeases.length ? ov.activeLeases.slice(0, 2).map((l) => `

@@ -1,8 +1,11 @@
 mod admin;
+mod admin_shell;
 mod dispatch;
 mod gate;
 mod tools_fs;
 mod tools_gui_web;
+mod tools_shell;
+mod tools_shell_req;
 
 use cs_actuator::Actuator;
 use cs_audit::{summarize_typed_text, ArtifactStore, AuditEventInput, RollingAuditLogger};
@@ -42,6 +45,13 @@ pub struct SandboxService {
 
 impl SandboxService {
     pub fn open(config: CoreConfig) -> CsResult<Arc<Self>> {
+        Self::open_with_backend(config, Arc::new(cs_actuator::NativeDesktopBackend))
+    }
+
+    pub fn open_with_backend(
+        config: CoreConfig,
+        backend: Arc<dyn cs_actuator::DesktopBackend>,
+    ) -> CsResult<Arc<Self>> {
         let store = StateStore::open(config.clone())?;
         let audit_dir = config.data_dir.join("audit");
         let audit = RollingAuditLogger::open(
@@ -64,7 +74,7 @@ impl SandboxService {
             artifacts,
             leases: LeaseManager::new(),
             approvals: ApprovalBroker::new(),
-            actuator: Arc::new(Actuator::new()),
+            actuator: Arc::new(Actuator::with_backend(backend)),
             plugins: Arc::new(pm),
             events_tx,
             access_requests: Mutex::new(HashMap::new()),
@@ -128,7 +138,7 @@ impl SandboxService {
 
     // ------------------------------------------------------------------ MCP Tool Dispatch
 
-    /// Single audited entry point for all 22 MCP tools (HTTP and Stdio both route here).
+    /// Single audited entry point for all 25 MCP tools (HTTP and Stdio both route here).
     pub async fn call_tool(
         self: &Arc<Self>,
         caller: &CallerRecord,
@@ -169,7 +179,7 @@ impl SandboxService {
 
         let domain = match tool_name {
             t if t.starts_with("fs_") || t.starts_with("workspace_") => ToolDomain::Fs,
-            "shell_exec" => ToolDomain::Cli,
+            t if t.starts_with("shell_") => ToolDomain::Cli,
             t if t.starts_with("gui_") || t.starts_with("app_") => ToolDomain::Gui,
             t if t.starts_with("web_") => ToolDomain::Web,
             _ => ToolDomain::System,

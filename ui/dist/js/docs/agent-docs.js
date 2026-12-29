@@ -39,7 +39,7 @@
         `- Stdio: \`cs-ctl stdio --caller <caller_id>\` (same policy/audit).`,
         `- Client config: \`${cfgJson}\` (Muse: \`{"type":"streamable-http","url":"${endpoint}","auth":{"type":"bearer","token_env":"CSMCP_TOKEN"}}\`).`,
         `- Timeout: set \`tools/call\` HTTP timeout ≥ \`${recTo}s\` (approval waits default \`${apTo}s\`, delete \`${delTo}s\`).`,
-        `- Handshake: \`initialize\` → \`notifications/initialized\` (202) → \`tools/list\` (22 tools) → \`workspace_list_roots\` / \`app_list_authorized\`.`,
+        `- Handshake: \`initialize\` → \`notifications/initialized\` (202) → \`tools/list\` (25 tools) → \`workspace_list_roots\` / \`app_list_authorized\`.`,
         `- Response: \`result:{content,isError}\`. On \`isError:true\`, \`content[0].text\` is JSON \`{"error_code","message"}\`. \`gui_screenshot\` returns \`text\` metadata + \`image/jpeg\` base64 (decode to file in CLI wrappers).`,
         ``,
         `## Session & Persistence (Stateless HTTP)`,
@@ -71,7 +71,7 @@
       `- Stdio：\`cs-ctl stdio --caller <caller_id>\`（共用策略/审计）。`,
       `- 配置：\`${cfgJson}\`（Muse：\`{"type":"streamable-http","url":"${endpoint}","auth":{"type":"bearer","token_env":"CSMCP_TOKEN"}}\`）。`,
       `- 超时：\`tools/call\` 超时≥\`${recTo}s\`（常规审批默认 \`${apTo}s\`，删除 \`${delTo}s\`）。`,
-      `- 握手：\`initialize\` → \`notifications/initialized\`(202) → \`tools/list\`(22 工具) → \`workspace_list_roots\` / \`app_list_authorized\`。`,
+      `- 握手：\`initialize\` → \`notifications/initialized\`(202) → \`tools/list\`(25 工具) → \`workspace_list_roots\` / \`app_list_authorized\`。`,
       `- 响应：\`result:{content,isError}\`；\`isError:true\` 时 \`content[0].text\` 为 \`{"error_code","message"}\`。\`gui_screenshot\` 含 \`text\` 元数据 + \`image/jpeg\` base64（CLI 封装建议落盘传路径）。`,
       ``,
       `## 会话与持久化（HTTP 无状态）`,
@@ -96,7 +96,7 @@
   CS.buildUsageDoc = function buildUsageDoc(locale) {
     if (locale === "en-US") {
       return [
-        `# ComputerSandboxMCP Tool Usage (22 Tools)`,
+        `# ComputerSandboxMCP Tool Usage (25 Tools)`,
         `Stay inside authorized roots & apps. Never target self, secrets, or bypass denials.`,
         ``,
         `## Risk & Policy`,
@@ -119,8 +119,9 @@
         `- \`fs_delete(paths[],recursive?)\` L3 always: cannot delete root; default max 500 files/1GiB; Trash or permanent per local settings.`,
         `- \`workspace_list_roots()\` L0 | \`workspace_request_access(path,reason,ttl_seconds?=86400,permanent?)\` L3 async→\`{request_id,status:"pending"}\` | \`workspace_get_access_request(request_id)\` L0.`,
         ``,
-        `## Shell (1)`,
-        `- \`shell_exec(argv? | command?,cwd?,tier?:"readonly"|"workspace_write"|"network_write",timeout_seconds?=60)\` L0–L4 AST-classified, macOS Seatbelt fail-closed.`,
+        `## Shell (4)`,
+        `- \`shell_exec(argv? | command?,cwd?,tier?:"readonly"|"workspace_write"|"network_write",timeout_seconds?=60)\` — follows caller \`shell_mode\` (\`sandboxed\` with optional SQLite allowlist, or \`trusted_host\` keeping \`SELF_PROTECTED\` + L4 confirm timeout-deny + audit).`,
+        `- \`shell_list_allowlist()\` L0 | \`shell_request_allowlist(reason,cwd,program,argv_prefix?,argv_next_enum?,allow_extra_args?,extra_read_paths?,allow_keychain_read?,network_mode?,allowed_domains?,allow_rfc1918?,require_clean_git_files?,ttl_seconds?,permanent?)\` L3 async (sandboxed only, timeout auto-deny) | \`shell_get_allowlist_request(request_id)\` L0.`,
         `  - **Pass \`argv\` OR \`command\`, never both** (AST reads \`command\` first; executor reads \`argv\` first).`,
         `  - AST splits unquoted \`| ; && || \\n\`, strips leading \`VAR=VALUE\`, takes max risk/tier. Unclassified cmd→L3; L4 blocks sensitive substrings/sudo/root-rm/\`curl|sh\`/\`git push -f\`; L2=net cmds/pkg installs/\`git pull|push|fetch|clone\`; L1=fs mutations/\`>\`/builds; L0=ro inspect/git.`,
         `  - \`cwd\`: must exist inside \`effective_roots\` (default: 1st root). \`tier\`: narrow-only (never escalates).`,
@@ -145,7 +146,7 @@
     }
 
     return [
-      `# ComputerSandboxMCP 工具使用说明（22 工具）`,
+      `# ComputerSandboxMCP 工具使用说明（25 工具）`,
       `仅在已授权目录与 App 内操作；禁探凭据、禁控本应用、禁绕过拦截。`,
       ``,
       `## 风险与策略`,
@@ -168,8 +169,9 @@
       `- \`fs_delete(paths[],recursive?)\` 始终 L3：禁删 root；默认上限 500 文件/1GiB；按设置移入回收站或永删。`,
       `- \`workspace_list_roots()\` L0 | \`workspace_request_access(path,reason,ttl_seconds?=86400,permanent?)\` L3 异步→\`{request_id,status:"pending"}\` | \`workspace_get_access_request(request_id)\` L0。`,
       ``,
-      `## 命令沙箱（1）`,
-      `- \`shell_exec(argv? | command?,cwd?,tier?:"readonly"|"workspace_write"|"network_write",timeout_seconds?=60)\` L0–L4 AST 分级，macOS Seatbelt Fail-Closed。`,
+      `## 命令沙箱与白名单（4）`,
+      `- \`shell_exec(argv? | command?,cwd?,tier?:"readonly"|"workspace_write"|"network_write",timeout_seconds?=60)\` — 按 Caller \`shell_mode\` 分流（\`sandboxed\` 支持 SQLite 白名单；\`trusted_host\` 放开但保留 \`SELF_PROTECTED\`、L4 确认超时拒绝与全量审计）。`,
+      `- \`shell_list_allowlist()\` L0 | \`shell_request_allowlist(reason,cwd,program,argv_prefix?,argv_next_enum?,allow_extra_args?,extra_read_paths?,allow_keychain_read?,network_mode?,allowed_domains?,allow_rfc1918?,require_clean_git_files?,ttl_seconds?,permanent?)\` L3 异步（仅受限模式，超时自动拒绝）| \`shell_get_allowlist_request(request_id)\` L0。`,
       `  - **\`argv\` 与 \`command\` 二选一，勿同传**（AST 优先读 \`command\`，执行器优先读 \`argv\`）。`,
       `  - AST 按引号外 \`| ; && || \\n\` 切段并剥前导 \`VAR=VALUE\`，取最高等级：未分类→L3；敏感子串/sudo/删根/\`curl|sh\`/\`git push -f\`→L4；联网/装包/\`git pull|push|fetch|clone\`→L2；文件修改/\`>\`/构建→L1；只读→L0。`,
       `  - \`cwd\`：须已存在且在 \`effective_roots\` 内（默认首个 root）。\`tier\` 仅可降权不可提权。`,

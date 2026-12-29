@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = []
+test-seam = []
+
 [dependencies]
 cs-core.workspace = true
 cs-sandbox.workspace = true

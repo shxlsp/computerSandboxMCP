@@ -1,4 +1,4 @@
-use crate::types::{AppAccessMode, AppSettings, PermissionMode, RiskLevel, ToolDomain};
+use crate::types::{AppAccessMode, AppSettings, PermissionMode, RiskLevel, ShellMode, ToolDomain};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -89,6 +89,8 @@ pub struct CallerRecord {
     pub allowed_domains: Vec<ToolDomain>,
     pub frozen: bool,
     pub revoked: bool,
+    #[serde(default)]
+    pub shell_mode: ShellMode,
     pub created_at: DateTime<Utc>,
     #[serde(default)]
     pub last_seen_at: Option<DateTime<Utc>>,
@@ -120,6 +122,7 @@ pub enum ApprovalDecision {
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalKind {
     ShellExec,
+    ShellAllowlist,
     FsEdit,
     FsWrite,
     FsDelete,
@@ -212,6 +215,8 @@ pub struct OverviewState {
     pub static_roots_count: usize,
     pub authorized_apps_count: usize,
     pub callers_count: usize,
+    #[serde(default)]
+    pub trusted_host_callers: Vec<String>,
     pub hud: HudState,
 }
 

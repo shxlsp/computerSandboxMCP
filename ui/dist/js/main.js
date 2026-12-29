@@ -23,6 +23,9 @@
     customDenyApps: [],
     installedApps: [],
     roots: null,
+    shellRules: [],
+    shellFilter: "all",
+    shellApprovalFilter: "all",
     callers: [],
     revealedTokens: {},
     auditFiles: [],
@@ -37,7 +40,7 @@
   };
 
   async function refreshAll() {
-    const [overview, settings, selfCheck, pending, apps, customDenyApps, roots, callers, plugins, auditFiles] = await Promise.all([
+    const [overview, settings, selfCheck, pending, apps, customDenyApps, roots, shellRules, callers, plugins, auditFiles] = await Promise.all([
       invoke("get_overview").catch(() => null),
       invoke("get_app_settings").catch(() => null),
       invoke("run_self_check").catch(() => null),
@@ -45,6 +48,7 @@
       invoke("list_app_permissions").catch(() => []),
       invoke("list_custom_deny_apps").catch(() => []),
       invoke("list_workspace_roots").catch(() => null),
+      invoke("list_shell_rules").catch(() => []),
       invoke("list_callers").catch(() => []),
       invoke("list_plugins").catch(() => []),
       invoke("list_audit_files").catch(() => []),
@@ -58,6 +62,7 @@
     state.apps = apps;
     state.customDenyApps = customDenyApps;
     state.roots = roots;
+    state.shellRules = shellRules || [];
     state.callers = callers;
     state.plugins = plugins;
     state.auditFiles = auditFiles;

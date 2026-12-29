@@ -2,6 +2,7 @@ mod access;
 mod callers;
 mod schema;
 mod settings;
+mod shell_rules;
 #[cfg(test)]
 mod tests;
 

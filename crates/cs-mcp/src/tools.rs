@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-/// Full MCP 2025-06-18 catalog of 22 tools matching docs/04-mcp-and-ipc-spec.md.
+/// Full MCP 2025-06-18 catalog of 25 tools matching docs/04-mcp-and-ipc-spec.md & docs/06-shell-modes-and-allowlist.md.
 pub fn tool_definitions() -> Vec<Value> {
     vec![
         // Domain 1: Filesystem & Workspace
@@ -135,10 +135,10 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["request_id"]
             }
         }),
-        // Domain 1B: Sandboxed Shell
+        // Domain 1B: Sandboxed Shell & Allowlist
         json!({
             "name": "shell_exec",
-            "description": "Execute a command inside the OS hard sandbox (Seatbelt on macOS / AppContainer on Windows) with AST risk classification.",
+            "description": "Execute a command under the caller's shell_mode (sandboxed with optional allowlist rule, or trusted_host with self-protection and L4 confirm).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -148,6 +148,45 @@ pub fn tool_definitions() -> Vec<Value> {
                     "tier": { "type": "string", "enum": ["readonly", "workspace_write", "network_write"] },
                     "timeout_seconds": { "type": "integer" }
                 }
+            }
+        }),
+        json!({
+            "name": "shell_list_allowlist",
+            "description": "List the caller's shell_mode and visible shell allowlist rules.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "shell_request_allowlist",
+            "description": "Request a persistent or temporary shell allowlist rule (sandboxed mode only; L3 local approval, timeout auto-denies).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "reason": { "type": "string" },
+                    "description": { "type": "string" },
+                    "cwd": { "type": "string" },
+                    "program": { "type": "string" },
+                    "argv_prefix": { "type": "array", "items": { "type": "string" }, "description": "Arguments after program (excluding argv[0]), e.g. ['tools/run.cjs']; a leading token duplicating program is stripped automatically." },
+                    "argv_next_enum": { "type": "array", "items": { "type": "string" } },
+                    "allow_extra_args": { "type": "boolean" },
+                    "extra_read_paths": { "type": "array", "items": { "type": "string" } },
+                    "allow_keychain_read": { "type": "boolean" },
+                    "network_mode": { "type": "string", "enum": ["none", "proxy", "direct"] },
+                    "allowed_domains": { "type": "array", "items": { "type": "string" } },
+                    "allow_rfc1918": { "type": "boolean" },
+                    "require_clean_git_files": { "type": "array", "items": { "type": "string" } },
+                    "ttl_seconds": { "type": "integer", "description": "Temporary TTL in seconds (60..604800). Ignored if permanent is true." },
+                    "permanent": { "type": "boolean" }
+                },
+                "required": ["reason", "cwd", "program"]
+            }
+        }),
+        json!({
+            "name": "shell_get_allowlist_request",
+            "description": "Check status of a shell allowlist rule request.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "request_id": { "type": "string" } },
+                "required": ["request_id"]
             }
         }),
         // Domain 2: Computer Use
@@ -176,7 +215,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "gui_mouse",
-            "description": "Perform mouse action using normalized 0..1000 coords with Z-Order self-protection hit-testing.",
+            "description": "Perform mouse action using normalized 0..1000 coords with Z-Order self-protection hit-testing. Passing an authorized expected_app_id/app_id automatically focuses that app if another window (including ComputerSandboxMCP) is in front.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -187,21 +226,23 @@ pub fn tool_definitions() -> Vec<Value> {
                     "to_y": { "type": "number" },
                     "delta": { "type": "integer" },
                     "display_index": { "type": "integer" },
-                    "expected_app_id": { "type": "string" }
+                    "expected_app_id": { "type": "string" },
+                    "app_id": { "type": "string", "description": "Alias for expected_app_id." }
                 },
                 "required": ["action", "x", "y"]
             }
         }),
         json!({
             "name": "gui_keyboard",
-            "description": "Type text or press hotkeys inside an authorized foreground app (escape hotkeys hard denied).",
+            "description": "Type text or press hotkeys inside an authorized foreground app (escape hotkeys hard denied). Passing an authorized expected_app_id/app_id automatically focuses that app if another window (including ComputerSandboxMCP) is in front.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "action": { "type": "string", "enum": ["type", "hotkey"] },
                     "text": { "type": "string" },
                     "keys": { "type": "array", "items": { "type": "string" } },
-                    "expected_app_id": { "type": "string" }
+                    "expected_app_id": { "type": "string" },
+                    "app_id": { "type": "string", "description": "Alias for expected_app_id." }
                 },
                 "required": ["action"]
             }
@@ -220,10 +261,13 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "gui_open_app",
-            "description": "Launch or focus an authorized desktop application.",
+            "description": "Launch or focus an authorized desktop application (with optional http(s) URL for browsers).",
             "inputSchema": {
                 "type": "object",
-                "properties": { "app_id": { "type": "string" } },
+                "properties": {
+                    "app_id": { "type": "string" },
+                    "url": { "type": "string", "description": "Optional http(s) URL to open directly in the authorized app (e.g. a browser)." }
+                },
                 "required": ["app_id"]
             }
         }),

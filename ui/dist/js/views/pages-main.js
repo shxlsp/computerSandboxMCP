@@ -1,6 +1,6 @@
 (function (CS) {
   "use strict";
-  const { ICONS, t, esc, fmtTime, fmtCountdown, riskBadge, renderDiff, renderTtlPills, defaultTtlForApproval } = CS;
+  const { ICONS, t, esc, fmtTime, fmtCountdown, riskBadge, renderDiff, renderTtlPills, defaultTtlForApproval, renderTrustedHostBanner, renderShellRulesTab, countRulesForCaller } = CS;
 
   function renderSidebar(state) {
     const pendingN = state.pending.length;
@@ -60,6 +60,7 @@
         <strong class="row">${ICONS.stop}<span>${esc(t("emergencyActive"))}</span></strong>
         <button class="btn btn-danger btn-sm" id="ov-reset-2">${esc(t("resetEmergency"))}</button>
       </div>` : ""}
+      ${renderTrustedHostBanner(state)}
       ${needsOnboard ? `<div class="info-banner">
         <strong>${esc(t("ovQuickStart"))}</strong>
         <div class="row muted">
@@ -145,12 +146,13 @@
       <div class="card">
         <strong>${esc(t("apQueue"))} (${state.pending.length})</strong>
         ${state.pending.length ? state.pending.map((item) => {
-          const isTtl = item.kind === "workspace_access" || item.kind === "app_access";
+          const isTtl = item.kind === "workspace_access" || item.kind === "app_access" || item.kind === "shell_allowlist";
+          const timeoutDeny = item.risk === "L4" || item.kind === "shell_allowlist" || (item.argsSanitized && item.argsSanitized.timeoutAutoDeny);
           const selTtl = String((state.apTtlById && state.apTtlById[item.approvalId] != null) ? state.apTtlById[item.approvalId] : defaultTtlForApproval(item));
           return `
-          <div class="card" style="background:var(--bg-elev);">
+          <div class="card" style="background:var(--bg-elev);${item.risk === "L4" ? "border-color:rgba(173,90,90,0.75);" : ""}">
             <div class="row-between">
-              <div class="row">${riskBadge(item.risk)} <strong>${esc(item.tool)}</strong> <span class="muted mono">(${esc(item.callerId)})</span></div>
+              <div class="row">${riskBadge(item.risk)} <strong>${esc(item.tool)}</strong> <span class="muted mono">(${esc(item.callerId)})</span>${timeoutDeny ? `<span class="timeout-deny-note">${ICONS.alert}<span>${esc(t("apTimeoutAutoDeny"))}</span></span>` : ""}</div>
               <span class="muted mono">${esc(t("apLeft"))} ${fmtCountdown(item.expiresAt)}</span>
             </div>
             <div>${esc(item.summary)}</div>
@@ -201,6 +203,7 @@
         <div class="tabs">
           <button class="tab ${state.permTab === "apps" ? "active" : ""}" data-ptab="apps">${esc(t("tabApps"))}</button>
           <button class="tab ${state.permTab === "roots" ? "active" : ""}" data-ptab="roots">${esc(t("tabRoots"))}</button>
+          <button class="tab ${state.permTab === "shell" ? "active" : ""}" data-ptab="shell">${esc(t("tabShell"))}</button>
           <button class="tab ${state.permTab === "callers" ? "active" : ""}" data-ptab="callers">${esc(t("tabCallers"))}</button>
         </div>
       </div>
@@ -275,18 +278,20 @@
           <div class="muted mono">${esc(t("denyRead"))}: ${r ? r.builtinDenyRead.map(esc).join(", ") : ""}</div>
           <div class="muted mono">${esc(t("denyWrite"))}: ${r ? r.builtinDenyWrite.map(esc).join(", ") : ""}</div>
         </div>
-      ` : `
+      ` : state.permTab === "shell" ? renderShellRulesTab(state) : `
         <div class="row-between">
           <div class="muted">${esc(t("callerHint"))}</div>
           <button class="btn btn-primary btn-sm" id="caller-open-create">${ICONS.plus}<span>${esc(t("callerCreate"))}</span></button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>${esc(t("colIdentity"))}</th><th>${esc(t("colStatus"))}</th><th>${esc(t("colKey"))}</th><th>${esc(t("colLastSeen"))}</th><th>${esc(t("colAction"))}</th></tr></thead>
+            <thead><tr><th>${esc(t("colIdentity"))}</th><th>${esc(t("colStatus"))}</th><th>${esc(t("colShellMode"))}</th><th>${esc(t("colKey"))}</th><th>${esc(t("colLastSeen"))}</th><th>${esc(t("colAction"))}</th></tr></thead>
             <tbody>
               ${state.callers.length ? state.callers.map((c) => {
                 const revealed = state.revealedTokens[c.callerId];
                 const canReveal = Boolean(revealed || c.hasRecoverableToken);
+                const isTrusted = c.shellMode === "trusted_host";
+                const ruleCount = countRulesForCaller(state, c.callerId);
                 return `<tr>
                   <td>
                     <div style="font-weight:600;">${esc(c.name)}</div>
@@ -294,6 +299,14 @@
                     <div class="muted mono" style="font-size:10.5px;">${esc(c.callerId)}</div>
                   </td>
                   <td>${c.revoked ? `<span class="badge badge-L3">${esc(t("statusRevoked"))}</span>` : c.frozen ? `<span class="badge badge-L2">${esc(t("statusFrozen"))}</span>` : `<span class="badge badge-L0">${esc(t("statusOk"))}</span>`}</td>
+                  <td>
+                    <div class="row" style="gap:6px;">
+                      ${isTrusted
+                        ? `<span class="badge badge-L3">${ICONS.alert}<span>${esc(t("shellModeTrusted"))}</span></span>`
+                        : `<span class="badge badge-L1">${esc(t("shellModeSandboxed"))} · ${ruleCount} ${esc(t("shellRulesCountUnit"))}</span>`}
+                      ${!c.revoked ? `<button class="btn btn-sm ${isTrusted ? "btn-safe" : "btn-ghost-danger"}" data-caller-shell-toggle="${esc(c.callerId)}">${esc(isTrusted ? t("shellSwitchSandboxed") : t("shellSwitchTrusted"))}</button>` : ""}
+                    </div>
+                  </td>
                   <td>
                     <div class="row">
                       <span class="mono" style="max-width:165px;overflow:hidden;text-overflow:ellipsis;">${revealed ? esc(revealed) : "csmcp_••••••••"}</span>
@@ -313,7 +326,7 @@
                     `}
                   </div></td>
                 </tr>`;
-              }).join("") : `<tr><td colspan="5" class="muted">${esc(t("noCallers"))}</td></tr>`}
+              }).join("") : `<tr><td colspan="6" class="muted">${esc(t("noCallers"))}</td></tr>`}
             </tbody>
           </table>
         </div>

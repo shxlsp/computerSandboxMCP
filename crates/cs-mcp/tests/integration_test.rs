@@ -25,7 +25,7 @@ mod tests {
         svc.set_permission_mode(PermissionMode::Standard).unwrap();
         svc.store.add_static_root(&proj).unwrap();
 
-        assert_eq!(tool_definitions().len(), 22);
+        assert_eq!(tool_definitions().len(), 25);
 
         let (caller, _tok) = svc
             .store

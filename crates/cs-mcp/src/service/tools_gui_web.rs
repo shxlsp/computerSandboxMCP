@@ -11,6 +11,113 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 impl SandboxService {
+    async fn resolve_gui_target(
+        &self,
+        snap: &PolicySnapshot,
+        requested_app_id: Option<&str>,
+        capability: &str,
+    ) -> Result<cs_actuator::AppIdentity, (RiskLevel, CsError)> {
+        let self_pid = std::process::id() as i32;
+        if let Some(req_id) = requested_app_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let disp_name = snap
+                .find_app_permission(req_id)
+                .map(|p| p.display_name.clone())
+                .unwrap_or_else(|| req_id.to_string());
+            if is_builtin_deny_app(req_id, &disp_name) {
+                return Err((
+                    RiskLevel::L4,
+                    CsError::hard_deny(format!("app '{disp_name}' ({req_id}) is hard denied")),
+                ));
+            }
+            // Verify capability BEFORE attempting to focus (unauthorized apps are never activated).
+            snap.check_app_capability(req_id, &disp_name, capability)
+                .map_err(|e| (RiskLevel::L2, e))?;
+
+            let matches = |a: &cs_actuator::AppIdentity| {
+                a.app_id.eq_ignore_ascii_case(req_id) || a.display_name.eq_ignore_ascii_case(req_id)
+            };
+            let need_activate = self
+                .actuator
+                .frontmost_app()
+                .map(|a| !matches(&a))
+                .unwrap_or(true);
+            if need_activate {
+                let _ = self
+                    .actuator
+                    .activate_app(req_id, 1500)
+                    .await
+                    .map_err(|e| (RiskLevel::L2, e))?;
+            }
+            let fg = self
+                .actuator
+                .frontmost_app()
+                .ok_or_else(|| (RiskLevel::L2, CsError::internal("no frontmost app")))?;
+            cs_actuator::ensure_not_self_or_denied(&fg).map_err(|e| (RiskLevel::L4, e))?;
+            if !matches(&fg) {
+                return Err((
+                    RiskLevel::L4,
+                    CsError::hard_deny(format!(
+                        "foreground app '{}' ({}) does not match expected '{req_id}' after activation",
+                        fg.display_name, fg.app_id
+                    )),
+                ));
+            }
+            snap.check_app_capability(&fg.app_id, &fg.display_name, capability)
+                .map_err(|e| (RiskLevel::L2, e))?;
+            Ok(fg)
+        } else {
+            let fg = self
+                .actuator
+                .frontmost_app()
+                .ok_or_else(|| (RiskLevel::L2, CsError::internal("no frontmost app")))?;
+            if fg.pid == self_pid {
+                return Err((
+                    RiskLevel::L4,
+                    CsError::self_protected(
+                        "ComputerSandboxMCP is currently the foreground window (cannot control self); call gui_open_app or pass expected_app_id/app_id for an authorized app to focus it first",
+                    ),
+                ));
+            }
+            cs_actuator::ensure_not_self_or_denied(&fg).map_err(|e| (RiskLevel::L4, e))?;
+            snap.check_app_capability(&fg.app_id, &fg.display_name, capability)
+                .map_err(|e| (RiskLevel::L2, e))?;
+            Ok(fg)
+        }
+    }
+
+    async fn restore_focus_after_gate(
+        &self,
+        expected: &cs_actuator::AppIdentity,
+    ) -> Result<(), (RiskLevel, CsError)> {
+        let matches = |a: &cs_actuator::AppIdentity| {
+            a.app_id.eq_ignore_ascii_case(&expected.app_id)
+                || a.display_name.eq_ignore_ascii_case(&expected.display_name)
+        };
+        if self.actuator.frontmost_app().is_some_and(|a| matches(&a)) {
+            return Ok(());
+        }
+        let _ = self
+            .actuator
+            .activate_app(&expected.app_id, 1200)
+            .await
+            .map_err(|e| (RiskLevel::L2, e))?;
+        let fg = self
+            .actuator
+            .frontmost_app()
+            .ok_or_else(|| (RiskLevel::L2, CsError::internal("no frontmost app")))?;
+        cs_actuator::ensure_not_self_or_denied(&fg).map_err(|e| (RiskLevel::L4, e))?;
+        if !matches(&fg) {
+            return Err((
+                RiskLevel::L4,
+                CsError::hard_deny(format!(
+                    "failed to restore focus to '{}' ({}) after approval; foreground is '{}' ({})",
+                    expected.display_name, expected.app_id, fg.display_name, fg.app_id
+                )),
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) async fn dispatch_gui_or_web(
         self: &Arc<Self>,
         caller: &CallerRecord,
@@ -22,11 +129,11 @@ impl SandboxService {
         match tool {
             "gui_ui_tree" => {
                 let max_nodes = args.get("max_nodes").and_then(|v| v.as_u64()).unwrap_or(60) as usize;
-                let fg = self.actuator.frontmost_app()
-                    .ok_or_else(|| (RiskLevel::L0, CsError::internal("no frontmost app")))?;
-                cs_actuator::ensure_not_self_or_denied(&fg).map_err(|e| (RiskLevel::L4, e))?;
-                snap.check_app_capability(&fg.app_id, &fg.display_name, "observe")
-                    .map_err(|e| (RiskLevel::L2, e))?;
+                let req_app = args
+                    .get("expected_app_id")
+                    .or_else(|| args.get("app_id"))
+                    .and_then(|v| v.as_str());
+                let fg = self.resolve_gui_target(snap, req_app, "observe").await?;
                 let tree = self.actuator.capture_ui_tree(max_nodes).await.map_err(|e| (RiskLevel::L0, e))?;
                 Ok((RiskLevel::L0, Some("app_authorized:observe".into()), json!({ "app_id": fg.app_id }), text_out(tree), None))
             }
@@ -70,16 +177,11 @@ impl SandboxService {
                 let delta = args.get("delta").and_then(|v| v.as_i64()).unwrap_or(3) as i32;
                 let display_idx = args.get("display_index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
 
-                let fg = self.actuator.frontmost_app()
-                    .ok_or_else(|| (RiskLevel::L2, CsError::internal("no frontmost app")))?;
-                cs_actuator::ensure_not_self_or_denied(&fg).map_err(|e| (RiskLevel::L4, e))?;
-                snap.check_app_capability(&fg.app_id, &fg.display_name, "input")
-                    .map_err(|e| (RiskLevel::L2, e))?;
-                if let Some(exp) = args.get("expected_app_id").and_then(|v| v.as_str()) {
-                    if !fg.app_id.eq_ignore_ascii_case(exp) {
-                        return Err((RiskLevel::L4, CsError::hard_deny(format!("foreground app '{}' does not match expected '{exp}'", fg.app_id))));
-                    }
-                }
+                let req_app = args
+                    .get("expected_app_id")
+                    .or_else(|| args.get("app_id"))
+                    .and_then(|v| v.as_str());
+                let fg = self.resolve_gui_target(snap, req_app, "input").await?;
                 let gate = self
                     .enforce_gate(
                         caller,
@@ -98,6 +200,7 @@ impl SandboxService {
                     )
                     .await
                     .map_err(|e| (RiskLevel::L2, e))?;
+                self.restore_focus_after_gate(&fg).await?;
 
                 let cancel_key = format!("gui:{}:{}", fg.app_id, Uuid::new_v4().simple());
                 let _tok = self.register_cancel(cancel_key.clone());
@@ -118,11 +221,11 @@ impl SandboxService {
             }
             "gui_keyboard" => {
                 let action = req_str(args, "action").map_err(|e| (RiskLevel::L2, e))?;
-                let fg = self.actuator.frontmost_app()
-                    .ok_or_else(|| (RiskLevel::L2, CsError::internal("no frontmost app")))?;
-                cs_actuator::ensure_not_self_or_denied(&fg).map_err(|e| (RiskLevel::L4, e))?;
-                snap.check_app_capability(&fg.app_id, &fg.display_name, "input")
-                    .map_err(|e| (RiskLevel::L2, e))?;
+                let req_app = args
+                    .get("expected_app_id")
+                    .or_else(|| args.get("app_id"))
+                    .and_then(|v| v.as_str());
+                let fg = self.resolve_gui_target(snap, req_app, "input").await?;
                 if action == "hotkey" {
                     let keys: Vec<String> = serde_json::from_value(args.get("keys").cloned().unwrap_or(json!([])))
                         .map_err(|e| (RiskLevel::L2, CsError::invalid_args(e.to_string())))?;
@@ -133,6 +236,7 @@ impl SandboxService {
                         .enforce_gate(caller, ApprovalKind::GuiAction, RiskLevel::L2, tool, format!("Hotkey {:?} on {}", keys, fg.display_name), vec![], None, Some(fg.app_id.clone()), Some(fg.display_name.clone()), None, args, true, None)
                         .await
                         .map_err(|e| (RiskLevel::L2, e))?;
+                    self.restore_focus_after_gate(&fg).await?;
                     let out = self.actuator.keyboard_hotkey(keys).await.map_err(|e| (RiskLevel::L2, e))?;
                     Ok((RiskLevel::L2, gate, json!({ "app_id": fg.app_id }), text_out(out), None))
                 } else {
@@ -141,6 +245,7 @@ impl SandboxService {
                         .enforce_gate(caller, ApprovalKind::GuiAction, RiskLevel::L2, tool, format!("Type {} chars on {}", text.chars().count(), fg.display_name), vec![], None, Some(fg.app_id.clone()), Some(fg.display_name.clone()), None, args, true, None)
                         .await
                         .map_err(|e| (RiskLevel::L2, e))?;
+                    self.restore_focus_after_gate(&fg).await?;
                     let out = self.actuator.keyboard_type(text).await.map_err(|e| (RiskLevel::L2, e))?;
                     Ok((RiskLevel::L2, gate, json!({ "app_id": fg.app_id }), text_out(out), None))
                 }
@@ -162,6 +267,19 @@ impl SandboxService {
             }
             "gui_open_app" => {
                 let app_id = req_str(args, "app_id").map_err(|e| (RiskLevel::L2, e))?;
+                let url = args
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if let Some(u) = url {
+                    if !u.starts_with("http://") && !u.starts_with("https://") {
+                        return Err((
+                            RiskLevel::L2,
+                            CsError::invalid_args("url must start with http:// or https://"),
+                        ));
+                    }
+                }
                 if is_builtin_deny_app(app_id, app_id) {
                     return Err((RiskLevel::L4, CsError::hard_deny(format!("app '{app_id}' is hard denied"))));
                 }
@@ -171,12 +289,20 @@ impl SandboxService {
                     .unwrap_or_else(|| app_id.to_string());
                 snap.check_app_capability(app_id, &launch_name, "launch")
                     .map_err(|e| (RiskLevel::L2, e))?;
+                let summary = match url {
+                    Some(u) => format!("Open app {launch_name} ({u})"),
+                    None => format!("Open app {launch_name}"),
+                };
                 let gate = self
-                    .enforce_gate(caller, ApprovalKind::GuiAction, RiskLevel::L2, tool, format!("Open app {launch_name}"), vec![], None, Some(app_id.to_string()), Some(launch_name.clone()), None, args, false, None)
+                    .enforce_gate(caller, ApprovalKind::GuiAction, RiskLevel::L2, tool, summary, vec![], None, Some(app_id.to_string()), Some(launch_name.clone()), None, args, false, None)
                     .await
                     .map_err(|e| (RiskLevel::L2, e))?;
-                let out = self.actuator.open_app(app_id).await.map_err(|e| (RiskLevel::L2, e))?;
-                Ok((RiskLevel::L2, gate, json!({ "app_id": app_id }), text_out(out), None))
+                let out = self.actuator.open_app(app_id, url).await.map_err(|e| (RiskLevel::L2, e))?;
+                let target = match url {
+                    Some(u) => json!({ "app_id": app_id, "url": u }),
+                    None => json!({ "app_id": app_id }),
+                };
+                Ok((RiskLevel::L2, gate, target, text_out(out), None))
             }
             "app_list_authorized" => {
                 let list = self.store.list_app_permissions();

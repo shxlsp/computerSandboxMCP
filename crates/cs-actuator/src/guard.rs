@@ -24,13 +24,14 @@ impl Rect {
 }
 
 static PROTECTED_RECTS: OnceLock<Mutex<Vec<Rect>>> = OnceLock::new();
+static PROTECTED_FLOATING_RECTS: OnceLock<Mutex<Vec<Rect>>> = OnceLock::new();
 static SYNTHETIC_TAG: OnceLock<i64> = OnceLock::new();
 
 pub fn synthetic_event_tag() -> i64 {
     *SYNTHETIC_TAG.get_or_init(cs_core::crypto::generate_synthetic_event_tag)
 }
 
-/// Register our own application window rectangles so Z-Order + explicit hit-test blocks blind clicks.
+/// Register our own application window rectangles so Z-Order + fallback hit-test blocks blind clicks.
 pub fn set_self_protected_rects(rects: Vec<Rect>) {
     let cell = PROTECTED_RECTS.get_or_init(|| Mutex::new(Vec::new()));
     if let Ok(mut g) = cell.lock() {
@@ -48,6 +49,28 @@ pub fn get_self_protected_rects() -> Vec<Rect> {
 
 pub fn is_coord_in_self_rects(abs_x: f64, abs_y: f64) -> bool {
     get_self_protected_rects()
+        .iter()
+        .any(|r| r.contains(abs_x, abs_y))
+}
+
+/// Register always-on-top self floating window rectangles (`approval`, `hud`, `popover`).
+pub fn set_self_floating_rects(rects: Vec<Rect>) {
+    let cell = PROTECTED_FLOATING_RECTS.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut g) = cell.lock() {
+        *g = rects;
+    }
+}
+
+pub fn get_self_floating_rects() -> Vec<Rect> {
+    PROTECTED_FLOATING_RECTS
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+pub fn is_coord_in_self_floating_rects(abs_x: f64, abs_y: f64) -> bool {
+    get_self_floating_rects()
         .iter()
         .any(|r| r.contains(abs_x, abs_y))
 }

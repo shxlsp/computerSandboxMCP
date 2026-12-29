@@ -19,23 +19,32 @@ pub fn apply_window_self_protection(app: &AppHandle, win: &WebviewWindow) {
     sync_all_protected_rects(app);
 }
 
-/// Collect bounds across ALL open self windows so hit-testing never drops an earlier window.
+/// Collect bounds across ALL visible, non-minimized self windows so hit-testing stays accurate.
 pub(crate) fn sync_all_protected_rects(app: &AppHandle) {
-    let mut rects = Vec::new();
+    let mut all_rects = Vec::new();
+    let mut floating_rects = Vec::new();
     for label in ALL_WINDOWS {
         if let Some(w) = app.get_webview_window(label) {
+            if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
+                continue;
+            }
             if let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) {
                 let scale = w.scale_factor().unwrap_or(1.0).max(1.0);
-                rects.push(Rect {
+                let rect = Rect {
                     x: pos.x as f64 / scale,
                     y: pos.y as f64 / scale,
                     width: size.width as f64 / scale,
                     height: size.height as f64 / scale,
-                });
+                };
+                all_rects.push(rect);
+                if *label != "main" {
+                    floating_rects.push(rect);
+                }
             }
         }
     }
-    cs_actuator::set_self_protected_rects(rects);
+    cs_actuator::set_self_protected_rects(all_rects);
+    cs_actuator::set_self_floating_rects(floating_rects);
 }
 
 fn attach_lifecycle_hooks(app: AppHandle, win: &WebviewWindow, is_popover: bool) {
@@ -49,6 +58,9 @@ fn attach_lifecycle_hooks(app: AppHandle, win: &WebviewWindow, is_popover: bool)
                 let _ = p.destroy();
                 sync_all_protected_rects(&app_ev);
             }
+        }
+        WindowEvent::Focused(_) => {
+            sync_all_protected_rects(&app_ev);
         }
         _ => {}
     });
@@ -206,7 +218,7 @@ pub(crate) fn schedule_approval_destroy_if_empty(app: &AppHandle, state: &AppHan
     let gen = state.approval_hide_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let app_bg = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
         let st = app_bg.state::<AppHandleState>();
         if st.approval_hide_gen.load(Ordering::SeqCst) == gen
             && st.svc.list_pending_approvals().is_empty()

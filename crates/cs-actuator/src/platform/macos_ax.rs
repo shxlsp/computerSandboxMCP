@@ -1,4 +1,4 @@
-use crate::guard::{is_coord_in_self_rects, AppIdentity};
+use crate::guard::{is_coord_in_self_floating_rects, is_coord_in_self_rects, AppIdentity};
 use cs_core::{CsError, CsResult};
 use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
@@ -184,6 +184,7 @@ pub fn window_pid_at(abs_x: f64, abs_y: f64) -> Option<i32> {
     let k_bounds = cf_str("kCGWindowBounds")?;
     let k_pid = cf_str("kCGWindowOwnerPID")?;
     let k_layer = cf_str("kCGWindowLayer")?;
+    let k_alpha = cf_str("kCGWindowAlpha")?;
     let k_x = cf_str("X")?;
     let k_y = cf_str("Y")?;
     let k_w = cf_str("Width")?;
@@ -196,6 +197,10 @@ pub fn window_pid_at(abs_x: f64, abs_y: f64) -> Option<i32> {
         }
         let layer = cf_to_i64(unsafe { CFDictionaryGetValue(dict, k_layer.0) }).unwrap_or(0);
         if layer < 0 {
+            continue;
+        }
+        let alpha = cf_to_f64(unsafe { CFDictionaryGetValue(dict, k_alpha.0) }).unwrap_or(1.0);
+        if alpha <= 0.01 {
             continue;
         }
         let bounds = unsafe { CFDictionaryGetValue(dict, k_bounds.0) };
@@ -216,9 +221,10 @@ pub fn window_pid_at(abs_x: f64, abs_y: f64) -> Option<i32> {
 }
 
 pub(super) fn verify_click_target_safe(abs_x: f64, abs_y: f64) -> CsResult<()> {
-    if is_coord_in_self_rects(abs_x, abs_y) {
+    // Always-on-top self floating windows (approval / hud / popover) are unconditionally protected.
+    if is_coord_in_self_floating_rects(abs_x, abs_y) {
         return Err(CsError::self_protected(
-            "target coordinate hits ComputerSandboxMCP protected window area",
+            "target coordinate hits ComputerSandboxMCP floating window area",
         ));
     }
     let self_pid = std::process::id() as i32;
@@ -251,6 +257,13 @@ pub(super) fn verify_click_target_safe(abs_x: f64, abs_y: f64) -> CsResult<()> {
                 break;
             }
         }
+        return Ok(());
+    }
+    // Fail closed if Z-order window lookup returned no owner.
+    if is_coord_in_self_rects(abs_x, abs_y) {
+        return Err(CsError::self_protected(
+            "target coordinate hits ComputerSandboxMCP protected window area",
+        ));
     }
     Ok(())
 }
